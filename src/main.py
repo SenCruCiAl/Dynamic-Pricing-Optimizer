@@ -7,8 +7,9 @@ import logging
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
-from analysis import plot_demand_curve, plot_revenue_curve, run_sensitivity_analysis
+from analysis import plot_demand_curve, plot_profit_curve, run_sensitivity_analysis
 from demand_model import DemandModeler
 from optimizer import optimize_price
 from simulator import DemandSimulator
@@ -17,88 +18,102 @@ from utils import DATA_DIR, MODELS_DIR, RESULTS_DIR, ensure_directories, save_js
 LOGGER = logging.getLogger(__name__)
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Parse command-line arguments."""
     parser = argparse.ArgumentParser(description="Dynamic Pricing Optimization Engine")
-    parser.add_argument("--min_price", type=float, required=True, help="Minimum allowed price")
-    parser.add_argument("--max_price", type=float, required=True, help="Maximum allowed price")
-    parser.add_argument(
-        "--elasticity",
-        type=float,
-        default=1.4,
-        help="Elasticity used to generate synthetic demand data",
-    )
-    parser.add_argument(
-        "--samples",
-        type=int,
-        default=300,
-        help="Number of synthetic observations to generate",
-    )
-    return parser.parse_args()
+    parser.add_argument("--data", type=Path, help="CSV of real sales with 'price' and 'demand' columns")
+    parser.add_argument("--min_price", type=float, help="Minimum allowed price (default: 10, or lowest in --data)")
+    parser.add_argument("--max_price", type=float, help="Maximum allowed price (default: 100, or highest in --data)")
+    parser.add_argument("--unit_cost", type=float, default=0.0, help="Cost per unit; 0 maximizes revenue")
+    parser.add_argument("--elasticity", type=float, default=1.4, help="Elasticity of the synthetic data")
+    parser.add_argument("--samples", type=int, default=300, help="Number of synthetic observations")
+    return parser.parse_args(argv)
 
 
-def main() -> None:
-    """Run full optimization workflow."""
+def load_sales(path: Path) -> pd.DataFrame:
+    """Load real sales and drop rows that cannot be modeled."""
+    data = pd.read_csv(path)
+    missing = {"price", "demand"} - set(data.columns)
+    if missing:
+        raise ValueError(f"{path} is missing columns: {sorted(missing)}")
+    usable = data[(data["price"] > 0) & (data["demand"] > 0)].reset_index(drop=True)
+    if len(usable) < len(data):
+        LOGGER.warning("Dropped %s rows without a positive price and demand", len(data) - len(usable))
+    if len(usable) < 20 or usable["price"].nunique() < 5:
+        raise ValueError("Need at least 20 sales rows and 5 different prices.")
+    return usable
+
+
+def main(argv: list[str] | None = None) -> dict:
+    """Run full optimization workflow and return the saved results."""
     setup_logging()
-    args = parse_args()
+    args = parse_args(argv)
+    sales = load_sales(args.data) if args.data else None
 
-    if args.min_price <= 0 or args.max_price <= 0:
+    default_min, default_max = (10.0, 100.0) if sales is None else (sales["price"].min(), sales["price"].max())
+    min_price = float(default_min if args.min_price is None else args.min_price)
+    max_price = float(default_max if args.max_price is None else args.max_price)
+
+    if min_price <= 0 or max_price <= 0:
         raise ValueError("Price bounds must be positive values.")
-    if args.min_price >= args.max_price:
+    if min_price >= max_price:
         raise ValueError("min_price must be strictly lower than max_price.")
+    if not 0 <= args.unit_cost < max_price:
+        raise ValueError("unit_cost must be at least 0 and below max_price.")
+    if sales is not None and (min_price < default_min or max_price > default_max):
+        raise ValueError(f"Price bounds must stay within the observed prices {default_min:.2f} to {default_max:.2f}.")
 
     ensure_directories()
 
-    simulator = DemandSimulator()
-    dataset = simulator.generate(
-        min_price=args.min_price,
-        max_price=args.max_price,
-        n_samples=args.samples,
-        elasticity=args.elasticity,
-    )
-    data_path = DATA_DIR / "demand_data.csv"
-    simulator.save(dataset, data_path)
+    if sales is None:
+        simulator = DemandSimulator()
+        dataset = simulator.generate(min_price, max_price, n_samples=args.samples, elasticity=args.elasticity)
+        simulator.save(dataset, DATA_DIR / "demand_data.csv")
+        run_sensitivity_analysis(
+            min_price=min_price,
+            max_price=max_price,
+            elasticity_values=[0.8, 1.0, 1.2, 1.4, 1.8],
+            output_path=RESULTS_DIR / "elasticity_sensitivity.png",
+            unit_cost=args.unit_cost,
+        )
+    else:
+        dataset = sales
 
     modeler = DemandModeler()
-    modeler.fit(dataset)
-    estimated_elasticity = modeler.estimate_elasticity(dataset)
+    artifacts = modeler.fit(dataset)
+    elasticity, elasticity_se = modeler.estimate_elasticity(dataset)
+    modeler.save(str(MODELS_DIR / "demand_model.pkl"))
 
-    model_path = MODELS_DIR / "demand_model.pkl"
-    modeler.save(str(model_path))
+    best = optimize_price(modeler.predict, min_price, max_price, args.unit_cost)
 
-    optimization_result = optimize_price(
-        demand_predictor=modeler.predict,
-        min_price=args.min_price,
-        max_price=args.max_price,
+    price_grid = np.linspace(min_price, max_price, 200)
+    demand = np.maximum(modeler.predict(price_grid), 0.0)
+    plot_demand_curve(price_grid, demand, RESULTS_DIR / "demand_curve.png", dataset)
+    plot_profit_curve(
+        price_grid, (price_grid - args.unit_cost) * demand, best.optimal_price, RESULTS_DIR / "profit_curve.png"
     )
 
-    price_grid = np.linspace(args.min_price, args.max_price, 200)
-    predicted_demand = np.maximum(modeler.predict(price_grid), 0.0)
-    expected_revenue = price_grid * predicted_demand
-
-    plot_demand_curve(price_grid, predicted_demand, RESULTS_DIR / "demand_curve.png")
-    plot_revenue_curve(price_grid, expected_revenue, RESULTS_DIR / "revenue_curve.png")
-    run_sensitivity_analysis(
-        min_price=args.min_price,
-        max_price=args.max_price,
-        elasticity_values=[0.8, 1.0, 1.2, 1.4, 1.8],
-        output_path=RESULTS_DIR / "elasticity_sensitivity.png",
-    )
-
-    result_payload = {
-        "min_price": args.min_price,
-        "max_price": args.max_price,
-        "simulated_elasticity": args.elasticity,
-        "estimated_elasticity": estimated_elasticity,
-        "optimal_price": optimization_result.optimal_price,
-        "expected_demand": optimization_result.expected_demand,
-        "expected_revenue": optimization_result.expected_revenue,
-        "optimization_success": optimization_result.success,
+    result = {
+        "data": str(args.data) if args.data else "synthetic",
+        "rows": len(dataset),
+        "min_price": min_price,
+        "max_price": max_price,
+        "unit_cost": args.unit_cost,
+        "simulated_elasticity": None if args.data else args.elasticity,
+        "estimated_elasticity": elasticity,
+        "elasticity_standard_error": elasticity_se,
+        "selected_model": artifacts.selected_model_name,
+        "cv_r2": artifacts.cv_r2,
+        "optimal_price": best.optimal_price,
+        "expected_demand": best.expected_demand,
+        "expected_revenue": best.expected_revenue,
+        "expected_profit": best.expected_profit,
+        "at_price_bound": best.at_price_bound,
     }
     output_json = RESULTS_DIR / "optimal_price.json"
-    save_json(result_payload, output_json)
-
+    save_json(result, output_json)
     LOGGER.info("Workflow complete. Results written to %s", output_json)
+    return result
 
 
 if __name__ == "__main__":

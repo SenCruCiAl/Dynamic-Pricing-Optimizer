@@ -1,4 +1,4 @@
-"""Revenue optimization helpers."""
+"""Profit optimization helpers."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import Callable
 
 import numpy as np
-from scipy.optimize import minimize_scalar
 
 LOGGER = logging.getLogger(__name__)
 
@@ -19,42 +18,40 @@ class OptimizationResult:
     optimal_price: float
     expected_demand: float
     expected_revenue: float
-    success: bool
-
-
-def revenue_function(price: float, demand_predictor: Callable[[np.ndarray], np.ndarray]) -> float:
-    """Compute revenue for a single price using demand predictor."""
-    demand = float(demand_predictor(np.array([price]))[0])
-    demand = max(demand, 0.0)
-    return price * demand
+    expected_profit: float
+    at_price_bound: bool
 
 
 def optimize_price(
     demand_predictor: Callable[[np.ndarray], np.ndarray],
     min_price: float,
     max_price: float,
+    unit_cost: float = 0.0,
+    n_grid: int = 5000,
 ) -> OptimizationResult:
-    """Maximize revenue with bounded price using scipy optimize."""
+    """Find the price in [min_price, max_price] with the highest expected profit.
 
-    def objective(price: float) -> float:
-        return -revenue_function(price, demand_predictor)
-
-    optimization = minimize_scalar(objective, bounds=(min_price, max_price), method="bounded")
-    best_price = float(optimization.x)
-    best_demand = float(demand_predictor(np.array([best_price]))[0])
-    best_revenue = revenue_function(best_price, demand_predictor)
+    Searches the whole range: a local optimizer gets stuck on the flat steps of a random forest.
+    With unit_cost=0 this maximizes revenue.
+    """
+    prices = np.linspace(min_price, max_price, n_grid)
+    demand = np.maximum(demand_predictor(prices), 0.0)
+    profit = (prices - unit_cost) * demand
+    best = int(np.argmax(profit))
 
     result = OptimizationResult(
-        optimal_price=best_price,
-        expected_demand=max(best_demand, 0.0),
-        expected_revenue=best_revenue,
-        success=bool(optimization.success),
+        optimal_price=float(prices[best]),
+        expected_demand=float(demand[best]),
+        expected_revenue=float(prices[best] * demand[best]),
+        expected_profit=float(profit[best]),
+        at_price_bound=best in (0, n_grid - 1),
     )
 
     LOGGER.info(
-        "Optimization complete. success=%s optimal_price=%.2f expected_revenue=%.2f",
-        result.success,
+        "Optimization complete. optimal_price=%.2f expected_profit=%.2f",
         result.optimal_price,
-        result.expected_revenue,
+        result.expected_profit,
     )
+    if result.at_price_bound:
+        LOGGER.warning("The best price is at the edge of the allowed range, so the true optimum may lie outside it.")
     return result

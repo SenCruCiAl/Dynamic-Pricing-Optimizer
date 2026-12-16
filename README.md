@@ -1,156 +1,100 @@
 # Dynamic Pricing Optimization Engine
 
-A production-ready Python project that simulates demand behavior, learns a demand curve from data, estimates elasticity, and computes the revenue-maximizing price under configurable price bounds.
+Learns how demand responds to price, then finds the price that earns the most profit within the limits you set.
+Runs on simulated sales, or on your own sales data from a CSV file.
 
-## Why this project matters
+## How it works
 
-Dynamic pricing allows businesses to respond to demand patterns and maximize topline revenue instead of relying on static prices. This engine demonstrates an end-to-end workflow from synthetic data generation to optimization and business reporting.
+1. **Data**: simulates sales with a known price elasticity, or loads a CSV with `price` and `demand` columns.
+2. **Demand model** (`src/demand_model.py`): fits a constant-elasticity curve, a straight line and a random forest, and
+   keeps the one with the best 5-fold cross-validated R².
+3. **Optimizer** (`src/optimizer.py`): searches the whole allowed price range for the highest expected profit:
 
----
+   ```
+   profit(p) = (p - unit_cost) × predicted_demand(p)
+   ```
 
-## Revenue Maximization Explained
+   With `unit_cost` 0, this maximizes revenue.
+4. **Elasticity**: estimated with its standard error from the regression `log(demand) = a + b × log(price)`.
 
-The objective function is:
-
-\[
-\text{Revenue}(p) = p \times \hat{D}(p)
-\]
-
-Where:
-- \(p\) = candidate price
-- \(\hat{D}(p)\) = model-predicted demand at price \(p\)
-
-The optimizer searches within constraints \([\text{min\_price}, \text{max\_price}]\) and selects the price with maximum expected revenue.
-
----
-
-## Price Elasticity Explained
-
-Price elasticity of demand measures how sensitive demand is to price changes.
-
-- Elasticity magnitude **> 1**: demand is highly price-sensitive.
-- Elasticity magnitude **< 1**: demand is less price-sensitive.
-
-This project estimates elasticity from log-log regression:
-
-\[
-\log(D) = \alpha + \beta\log(P)
-\]
-
-Where \(\beta\) is the estimated elasticity coefficient (usually negative in real markets).
-
----
-
-## System Architecture
-
-1. **Data Simulation (`src/simulator.py`)**
-   - Generates synthetic demand data with controllable elasticity and noise.
-   - Writes dataset to `data/demand_data.csv`.
-
-2. **Demand Modeling (`src/demand_model.py`)**
-   - Trains two models: Linear Regression and Random Forest Regressor.
-   - Selects the better model using in-sample R².
-   - Estimates elasticity from log-log regression.
-   - Saves trained model artifacts to `models/demand_model.pkl`.
-
-3. **Optimization (`src/optimizer.py`)**
-   - Defines revenue as `price * predicted_demand`.
-   - Uses `scipy.optimize.minimize_scalar` to maximize revenue in bounded price interval.
-
-4. **Analysis & Visualization (`src/analysis.py`)**
-   - Demand curve plot.
-   - Revenue curve plot.
-   - Elasticity sensitivity comparison plot.
-
-5. **CLI Orchestration (`src/main.py`)**
-   - Runs the full pipeline end-to-end.
-   - Stores summary output in `results/optimal_price.json`.
-
----
-
-## Repository Structure
-
-```text
-dynamic-pricing-engine/
-│
-├── data/
-├── src/
-│   ├── simulator.py
-│   ├── demand_model.py
-│   ├── optimizer.py
-│   ├── analysis.py
-│   ├── utils.py
-│   └── main.py
-│
-├── results/
-├── models/
-├── requirements.txt
-├── README.md
-└── .gitignore
-```
-
----
-
-## Installation
+## Run it
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+
+python src/main.py --elasticity 2.0 --unit_cost 20      # simulated sales
+python src/main.py --data sales.csv --unit_cost 20      # your own sales
 ```
 
-## Run the Engine
+| Option | Meaning | Default |
+|---|---|---|
+| `--data` | CSV with `price` and `demand` columns | simulated sales |
+| `--min_price`, `--max_price` | Allowed price range | 10 and 100, or the range seen in `--data` |
+| `--unit_cost` | Cost of one unit | 0 |
+| `--elasticity`, `--samples` | Settings for simulated sales | 1.4 and 300 |
+
+Results go to `results/` (`optimal_price.json` and charts), and the fitted model to `models/`.
+
+## Accuracy on simulated sales
+
+The simulator's true demand curve is known, so the chosen price can be checked against the true best price
+(prices 10 to 100, 300 noisy samples, seed 42):
+
+| Elasticity | Unit cost | True best price | Chosen price |
+|---|---|---|---|
+| 0.8 | 0 | 100.00 | 100.00 |
+| 1.4 | 0 | 10.00 | 10.00 |
+| 2.0 | 0 | 10.00 | 10.00 |
+| 2.0 | 20 | 40.00 | 39.87 |
+
+With constant elasticity and no cost, the best price always sits at one end of the range (unless elasticity is exactly 1,
+when every price earns the same). A unit cost creates a real trade-off: for elasticity `e` above 1 and cost `c`, the best
+price is `c × e / (e − 1)`, as long as that is inside the range.
+
+## Real data: how price-sensitive are shoppers?
+
+[`src/elasticity_study.py`](src/elasticity_study.py) uses the [UCI Online Retail](https://archive.ics.uci.edu/dataset/352/online+retail)
+data (541,909 records from a UK online shop, December 2010 to December 2011).
+
+In this data, the order size often sets the price: the best-selling product costs £2.95, but £2.55 in bulk. Comparing
+units sold with the average price paid therefore measures the discount rules, not how customers react to price. The study
+compares that naive estimate with a controlled one, which uses lasting changes in list price, counts orders instead of
+units, and removes product and week effects.
+
+| Minimum weeks on sale | Products (with a price change) | Naive elasticity (SE) | Controlled elasticity (SE) | Placebo (SE) |
+|---|---|---|---|---|
+| 30 | 1187 (228) | −2.11 (0.05) | −0.55 (0.06) | +0.01 (0.04) |
+| 40 | 718 (132) | −2.47 (0.06) | **−0.62 (0.07)** | +0.08 (0.06) |
+| 45 | 522 (104) | −2.67 (0.08) | −0.61 (0.13) | +0.12 (0.09) |
+
+- The naive estimate overstates price sensitivity about fourfold. Pricing from it would set prices too low.
+- The placebo pretends each price change happened 8 weeks early. It finds no clear effect, as it should.
+- Most products changed list price only once, so the data supports an overall elasticity but **not** a best price for each
+  product. The optimizer is therefore not run on it.
+- Weeks without orders are left out, most changes were increases, and the shop chose when to change prices. The
+  controlled estimate is better evidence than the naive one, but not proof of cause.
 
 ```bash
-python src/main.py --min_price 10 --max_price 100
+python src/elasticity_study.py path/to/online_retail.zip
 ```
 
-Optional parameters:
-- `--elasticity` (default: `1.4`)
-- `--samples` (default: `300`)
+Data: Chen, D. (2015). Online Retail. UCI Machine Learning Repository. https://doi.org/10.24432/C5BW33 (CC BY 4.0).
 
----
+## Tests
 
-## Outputs
-
-After execution, you will get:
-
-- `data/demand_data.csv`
-- `models/demand_model.pkl`
-- `results/optimal_price.json`
-- `results/demand_curve.png`
-- `results/revenue_curve.png`
-- `results/elasticity_sensitivity.png`
-
-### Example `results/optimal_price.json`
-
-```json
-{
-  "min_price": 10.0,
-  "max_price": 100.0,
-  "simulated_elasticity": 1.4,
-  "estimated_elasticity": -1.35,
-  "optimal_price": 34.72,
-  "expected_demand": 760.11,
-  "expected_revenue": 26391.15,
-  "optimization_success": true
-}
+```bash
+pip install pytest
+python -m pytest tests
 ```
 
----
+The tests compare the chosen price with the known best profit over several elasticities, costs and random seeds,
+and check that the real-data method recovers a known elasticity.
 
-## Business Implications
+## Limits
 
-- **Higher margin capture:** identifies price points where demand drop-off is offset by higher unit prices.
-- **Demand-aware decisions:** elasticity estimation helps forecast customer sensitivity by category.
-- **Scenario planning:** sensitivity analysis reveals how robust pricing strategy is under different market reactions.
-- **Operational deployment:** saved model and JSON outputs can be integrated into BI dashboards or automated pricing workflows.
-
----
-
-## Code Quality
-
-- PEP8-compliant modules
-- Docstrings for public classes/functions
-- Structured logging for observability
-- Deterministic simulation via random seed
+- Price is the only input. Season, promotions, stock and competitors are not modeled, so on real data the estimated
+  elasticity is an association, not proof of what a price change would cause.
+- With real data, only prices inside the observed range are allowed.
+- A result marked `at_price_bound` means the true best price may lie outside the allowed range.
