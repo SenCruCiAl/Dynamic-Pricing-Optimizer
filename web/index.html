@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dynamic pricing</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M8 4h16l5 5v19H3V9z' fill='%23ffce1f'/><circle cx='16' cy='10' r='2.5' fill='%2310243e'/></svg>">
+<style>
+:root {
+  color-scheme: light;
+  --page: #e6ecf3; --surface: #ffffff; --ink: #10243e; --muted: #52647a; --line: #d3dce6;
+  --curve: #1f63d6; --compare: #e0641a; --tag: #ffce1f; --tag-ink: #1d1700; --error: #b3261e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0c1827; --surface: #14253a; --ink: #e9eff7; --muted: #a0b2c6; --line: #2b3f58;
+    --curve: #4c8df0; --compare: #d9662b; --error: #ff9c93;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--page); color: var(--ink);
+  font: 1rem/1.5 Bahnschrift, "DIN Alternate", "Barlow", "Segoe UI", system-ui, sans-serif;
+}
+main { max-width: 1240px; margin: 0 auto; padding: 1.5rem 1.5rem 4rem; display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: 1.5rem 2.5rem; }
+h1 { font-size: 1.25rem; font-weight: 600; margin: 0 0 1.5rem; }
+h2 { font-size: 1.5rem; font-weight: 600; line-height: 1.2; margin: 0 0 .5rem; text-wrap: balance; }
+h3 { font-size: 1rem; font-weight: 600; margin: 0 0 .5rem; }
+p { margin: 0 0 1rem; max-width: 68ch; }
+.muted { color: var(--muted); }
+
+form { display: grid; gap: 1.25rem; align-content: start; }
+fieldset { border: 0; padding: 0; margin: 0; }
+legend, label.field > span { display: block; font-weight: 600; padding: 0; margin-bottom: .35rem; }
+.switch { display: grid; grid-template-columns: 1fr 1fr; border: 1.5px solid var(--ink); border-radius: 6px; overflow: hidden; }
+.switch input { position: absolute; opacity: 0; }
+.switch span { display: block; text-align: center; padding: .5rem; cursor: pointer; }
+.switch input:checked + span { background: var(--ink); color: var(--page); }
+.switch input:focus-visible + span { outline: 3px solid var(--curve); outline-offset: -5px; }
+input[type=number], input[type=file] { width: 100%; font: inherit; color: inherit; background: var(--surface); border: 1.5px solid var(--line); border-radius: 6px; padding: .5rem .65rem; }
+input[type=range] { width: 100%; margin: 0; accent-color: var(--curve); }
+input:focus-visible, summary:focus-visible { outline: 3px solid var(--curve); outline-offset: 2px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+.hint { font-size: .875rem; color: var(--muted); margin: .35rem 0 0; }
+label.field > .row { display: flex; justify-content: space-between; }
+
+#verdict { font-size: clamp(1.75rem, 3.4vw, 2.75rem); font-weight: 600; line-height: 1.12; letter-spacing: -.01em; margin: 0 0 .5rem; max-width: 24ch; text-wrap: balance; }
+#notice { min-height: 1.5rem; }
+#notice.error { color: var(--error); font-weight: 600; }
+.stage { background: var(--surface); border-radius: 10px; padding: 1.25rem 1.25rem 1rem; }
+.stage.stale svg { opacity: .45; }
+svg { display: block; width: 100%; overflow: visible; }
+svg text { fill: var(--muted); font-size: 13px; font-family: inherit; font-variant-numeric: tabular-nums; }
+#profit { touch-action: pan-y; cursor: ew-resize; }
+.tag text { fill: var(--tag-ink); }
+.tag .amount { font-size: 34px; font-weight: 700; letter-spacing: -.02em; }
+.tag .what { font-size: 13px; font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) {
+  .swing { animation: swing 1.3s ease-out; }
+  @keyframes swing { 0% { transform: rotate(9deg); } 25% { transform: rotate(-6deg); } 50% { transform: rotate(3.5deg); } 75% { transform: rotate(-1.5deg); } 100% { transform: none; } }
+}
+.compare { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .25rem 1rem; align-items: center; border-top: 1px solid var(--line); margin-top: .75rem; padding-top: .9rem; }
+.compare input { accent-color: var(--compare); }
+.compare output { grid-column: 1 / -1; }
+
+.details { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 2rem 2.5rem; margin-top: 2.25rem; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: .4rem 0 .4rem .75rem; border-bottom: 1px solid var(--line); font-weight: 400; }
+th:first-child, td:first-child { text-align: left; padding-left: 0; }
+thead th { color: var(--muted); font-size: .875rem; }
+tr.chosen > * { font-weight: 700; }
+summary { cursor: pointer; width: fit-content; margin-top: 1rem; }
+.study { grid-column: 1 / -1; border-top: 1.5px solid var(--ink); padding-top: 2rem; margin-top: 1.5rem; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 1.5rem 3rem; }
+@media (max-width: 900px) {
+  main, .details, .study { grid-template-columns: minmax(0, 1fr); }
+  main { padding: 1rem 1rem 3rem; }
+  .results { grid-row: 2; }
+}
+</style>
+</head>
+<body>
+<main>
+  <form id="settings">
+    <h1>Dynamic pricing</h1>
+    <fieldset>
+      <legend>Sales data</legend>
+      <div class="switch">
+        <label><input type="radio" name="source" value="simulated" checked><span>Simulated</span></label>
+        <label><input type="radio" name="source" value="csv"><span>My CSV</span></label>
+      </div>
+    </fieldset>
+    <label class="field" id="elasticity-field">
+      <span class="row">Price sensitivity <output id="elasticity-value">2.0</output></span>
+      <input type="range" id="elasticity" min="0.5" max="4" step="0.1" value="2">
+      <p class="hint" id="elasticity-hint"></p>
+    </label>
+    <label class="field" id="file-field" hidden>
+      <span>Sales file</span>
+      <input type="file" id="file" accept=".csv,text/csv">
+      <p class="hint">Needs a price column and a demand column. The file stays on this computer.</p>
+    </label>
+    <label class="field"><span>Cost of one unit</span><input type="number" id="unit_cost" min="0" step="any" value="20"></label>
+    <div>
+      <div class="pair">
+        <label class="field"><span>Lowest price</span><input type="number" id="min_price" min="0" step="any" value="10"></label>
+        <label class="field"><span>Highest price</span><input type="number" id="max_price" min="0" step="any" value="100"></label>
+      </div>
+      <p class="hint" id="range-hint"></p>
+    </div>
+  </form>
+
+  <section class="results" aria-label="Results">
+    <p id="verdict" aria-live="polite">Finding the best price</p>
+    <p id="notice" class="muted" role="status"></p>
+    <div class="stage" id="stage">
+      <h3>Profit at each price</h3>
+      <svg id="profit" role="img" aria-label="Profit at each price"></svg>
+      <div class="compare">
+        <label for="compare">Compare a price</label>
+        <input type="range" id="compare" step="any">
+        <output id="comparison" for="compare"></output>
+      </div>
+    </div>
+    <div class="details">
+      <div>
+        <h3>Demand at each price</h3>
+        <svg id="demand" role="img" aria-label="Observed sales and the fitted demand curve"></svg>
+        <p class="hint">Each dot is one sales record. The line is the fitted model.</p>
+        <details>
+          <summary>Show the numbers</summary>
+          <table><thead><tr><th scope="col">Price</th><th scope="col">Units sold</th><th scope="col">Profit</th></tr></thead><tbody id="numbers"></tbody></table>
+        </details>
+      </div>
+      <div>
+        <h3>Can you trust it?</h3>
+        <p id="truth"></p>
+        <p id="estimated"></p>
+        <table>
+          <thead><tr><th scope="col">Demand model</th><th scope="col">Fit on unseen data (R²)</th></tr></thead>
+          <tbody id="models"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="study">
+    <div>
+      <h2>Real shoppers care less about price than the raw numbers suggest</h2>
+      <p>In 541,909 records from a UK online shop, bulk orders got lower prices. Comparing price with units sold therefore makes shoppers look about four times more price-sensitive than they are.</p>
+      <p class="muted">This data supports an overall estimate, not a best price for each product, and it isn't proof of cause. Source: UCI Online Retail, Chen (2015), CC BY 4.0.</p>
+    </div>
+    <div>
+      <h3>Change in demand for a 1% higher price</h3>
+      <svg id="study" role="img" aria-label="Estimated price elasticity by method, with 95% intervals"></svg>
+      <p class="hint" id="study-note"></p>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+const MODELS = { constant_elasticity: "Constant elasticity curve", linear_regression: "Straight line", random_forest: "Random forest" };
+const money = v => v.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const whole = v => Math.round(v).toLocaleString("en");
+const short = (v, largest) => v.toLocaleString("en", { notation: largest >= 10000 ? "compact" : "standard" });
+let report = null, study = null, csv = null, latest = 0, timer, taggedPrice = null;
+
+function draw(parent, name, attributes = {}, text) {
+  const node = document.createElementNS(NS, name);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+  if (text !== undefined) node.textContent = text;
+  return parent.appendChild(node);
+}
+function ticks(low, high, count) {
+  const rough = (high - low) / count, power = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].map(m => m * power).find(s => s >= rough);
+  const out = [];
+  for (let i = Math.ceil(low / step); i * step <= high + step * 1e-9; i++) out.push(+(i * step).toPrecision(12));
+  return out;
+}
+function frame(svg, height, [x0, x1], [y0, y1]) {
+  const width = Math.max(svg.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(svg.parentElement).paddingLeft), 260);
+  const left = 52, right = 10, top = 14, bottom = 30;
+  svg.replaceChildren();
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("height", height);
+  const x = v => left + (v - x0) / (x1 - x0) * (width - left - right);
+  const y = v => height - bottom - (v - y0) / (y1 - y0) * (height - top - bottom);
+  for (const t of ticks(y0, y1, 5)) {
+    draw(svg, "line", { x1: left, x2: width - right, y1: y(t), y2: y(t), stroke: t === 0 ? "var(--muted)" : "var(--line)" });
+    draw(svg, "text", { x: left - 8, y: y(t) + 4, "text-anchor": "end" }, short(t, Math.max(y1, -y0)));
+  }
+  for (const t of ticks(x0, x1, width < 500 ? 5 : 9)) draw(svg, "text", { x: x(t), y: height - 8, "text-anchor": "middle" }, short(t, x1));
+  const clip = draw(draw(svg, "defs"), "clipPath", { id: svg.id + "-clip" });
+  draw(clip, "rect", { x: left, y: top - 6, width: width - left - right, height: height - top - bottom + 6 });
+  return { x, y, width, left, right, inverse: px => x0 + (px - left) / (width - left - right) * (x1 - x0) };
+}
+const path = points => "M" + points.map(p => p.map(v => v.toFixed(1)).join(",")).join("L");
+
+function at(price) {
+  const { prices, demand, unit_cost } = report;
+  const i = (price - prices[0]) / (prices.at(-1) - prices[0]) * (prices.length - 1);
+  const a = Math.min(Math.max(Math.floor(i), 0), prices.length - 2);
+  const units = demand[a] + (demand[a + 1] - demand[a]) * (i - a);
+  return { units, profit: (price - unit_cost) * units };
+}
+
+function drawProfit() {
+  const svg = $("profit"), { best, prices, unit_cost } = report;
+  const profits = prices.map((p, i) => (p - unit_cost) * report.demand[i]);
+  const high = Math.max(...profits, 1e-9), low = Math.max(Math.min(...profits, 0), -0.3 * high);
+  const height = 430, f = frame(svg, height, [report.min_price, report.max_price], [low, high * 1.04]);
+  svg.frame = f;
+  const body = draw(svg, "g", { "clip-path": "url(#profit-clip)" });
+  draw(body, "path", { d: path(prices.map((p, i) => [f.x(p), f.y(profits[i])])), fill: "none", stroke: "var(--curve)", "stroke-width": 3, "stroke-linejoin": "round" });
+
+  const bx = f.x(best.optimal_price), by = f.y(best.expected_profit), label = money(best.optimal_price);
+  const w = Math.max(128, label.length * 19 + 36), h = 92, hang = 46;
+  const tx = Math.min(Math.max(bx - w / 2, f.left + 8), f.width - f.right - w - 4), ty = by + hang, hole = [tx + w / 2, ty + 15];
+  const swing = draw(svg, "g", { class: "tag", style: `transform-origin:${bx}px ${by}px` });
+  if (taggedPrice !== label) swing.classList.add("swing");
+  taggedPrice = label;
+  draw(swing, "line", { x1: bx, y1: by, x2: hole[0], y2: hole[1], stroke: "var(--ink)", "stroke-width": 1.5 });
+  draw(swing, "path", { d: `M${tx + 20},${ty}H${tx + w - 20}L${tx + w},${ty + 20}V${ty + h - 4}q0,4 -4,4H${tx + 4}q-4,0 -4,-4V${ty + 20}Z`, fill: "var(--tag)" });
+  draw(swing, "circle", { cx: hole[0], cy: hole[1], r: 5, fill: "var(--surface)" });
+  draw(swing, "line", { x1: bx, y1: by, x2: hole[0], y2: hole[1], stroke: "var(--ink)", "stroke-width": 1.5 });
+  draw(swing, "text", { class: "amount", x: hole[0], y: ty + 57, "text-anchor": "middle" }, label);
+  draw(swing, "text", { class: "what", x: hole[0], y: ty + 78, "text-anchor": "middle" }, "best price");
+  draw(svg, "circle", { cx: bx, cy: by, r: 6, fill: "var(--curve)", stroke: "var(--surface)", "stroke-width": 2 });
+
+  const marker = draw(svg, "g", { id: "marker" });
+  draw(marker, "line", { y1: 8, y2: height - 30, stroke: "var(--compare)", "stroke-width": 1.5 });
+  draw(marker, "circle", { r: 6, fill: "var(--compare)", stroke: "var(--surface)", "stroke-width": 2 });
+  drawComparison();
+}
+
+function drawComparison() {
+  const price = +$("compare").value, { profit, units } = at(price), best = report.best.expected_profit, f = $("profit").frame;
+  const [line, dot] = $("marker").children, floor = +line.getAttribute("y2");
+  line.setAttribute("x1", f.x(price)); line.setAttribute("x2", f.x(price));
+  dot.setAttribute("cx", f.x(price)); dot.setAttribute("cy", Math.min(f.y(profit), floor));
+  const less = (best - profit) / Math.abs(best) * 100;
+  const gap = profit < 0 ? "a loss" : less < 0.5 ? "about the same as the best price" : `${whole(less)}% less than the best price`;
+  $("comparison").textContent = `At ${money(price)} you'd sell ${whole(units)} units and earn ${whole(profit)}: ${gap}.`;
+  $("compare").setAttribute("aria-valuetext", money(price));
+}
+
+function drawDemand() {
+  const svg = $("demand"), { observed, prices, demand } = report;
+  const inside = observed.filter(([p]) => p >= report.min_price && p <= report.max_price);
+  const f = frame(svg, 260, [report.min_price, report.max_price], [0, Math.max(...demand, ...inside.map(o => o[1])) * 1.04]);
+  for (const [p, d] of inside) draw(svg, "circle", { cx: f.x(p), cy: f.y(d), r: 3.5, fill: "var(--muted)", "fill-opacity": .35 });
+  draw(svg, "path", { d: path(prices.map((p, i) => [f.x(p), f.y(demand[i])])), fill: "none", stroke: "var(--curve)", "stroke-width": 2.5 });
+}
+
+function drawStudy() {
+  if (!study) return;
+  const row = study.find(r => r.min_weeks === 40), svg = $("study");
+  const rows = [["Simple comparison", row.naive, "var(--compare)"], ["Controlling for product and season", row.controlled, "var(--curve)"], ["Check: price changes dated 8 weeks early", row.placebo, "var(--muted)"]];
+  const width = Math.max(svg.parentElement.clientWidth, 260), height = 210, x = v => 12 + (v + 3) / 3.5 * (width - 24);
+  svg.replaceChildren(); svg.setAttribute("viewBox", `0 0 ${width} ${height}`); svg.setAttribute("height", height);
+  for (const t of [-3, -2, -1, 0]) {
+    draw(svg, "line", { x1: x(t), x2: x(t), y1: 0, y2: height - 24, stroke: t ? "var(--line)" : "var(--muted)" });
+    draw(svg, "text", { x: x(t), y: height - 6, "text-anchor": "middle" }, t ? `−${-t}%` : "No change");
+  }
+  rows.forEach(([name, [value, se], color], i) => {
+    const y = 44 + i * 60, sign = value < 0 ? "−" : "+";
+    const text = draw(svg, "text", { x: 12, y: y - 18, style: "fill:var(--ink);font-size:15px;paint-order:stroke;stroke:var(--page);stroke-width:5px" });
+    draw(text, "tspan", { style: "font-weight:700" }, `${sign}${Math.abs(value).toFixed(1)}%  `);
+    draw(text, "tspan", {}, name);
+    draw(svg, "line", { x1: x(value - 1.96 * se), x2: x(value + 1.96 * se), y1: y, y2: y, stroke: color, "stroke-width": 4, "stroke-linecap": "round" });
+    draw(svg, "circle", { cx: x(value), cy: y, r: 7, fill: color, stroke: "var(--page)", "stroke-width": 2 });
+  });
+  $("study-note").textContent = `${row.products} products sold in at least 40 weeks; ${row.changed} changed list price. Bars show 95% intervals.`;
+}
+
+function fillTable(body, rows) {
+  body.replaceChildren(...rows.map(({ cells, chosen }) => {
+    const tr = document.createElement("tr");
+    if (chosen) tr.className = "chosen";
+    cells.forEach((cell, i) => {
+      const node = tr.appendChild(document.createElement(i ? "td" : "th"));
+      if (!i) node.scope = "row";
+      node.textContent = cell;
+    });
+    return tr;
+  }));
+}
+
+function show(result) {
+  const keep = report && +$("compare").value;
+  report = result;
+  const { best, truth, min_price: low, max_price: high } = result;
+  $("verdict").textContent = `Charge ${money(best.optimal_price)} to earn ${whole(best.expected_profit)}`;
+  const edge = best.optimal_price > (low + high) / 2 ? "highest" : "lowest";
+  $("notice").textContent = best.at_price_bound
+    ? `That is the ${edge} price you allow, so an even ${edge === "highest" ? "higher" : "lower"} price might earn more.`
+    : `At that price you'd sell about ${whole(best.expected_demand)} units${result.unit_cost ? ` at a cost of ${money(result.unit_cost)} each` : ""}.`;
+  Object.assign($("compare"), { min: low, max: high });
+  $("compare").value = keep >= low && keep <= high ? keep : low + (high - low) * 0.75;
+
+  $("truth").textContent = truth
+    ? `Yes, here it can be checked. The simulator's true best price is ${money(truth.price)}, and the chosen price earns ${(Math.floor(truth.share * 1000) / 10).toFixed(1)}% of the most you could earn.`
+    : "With real sales the true best price is unknown. Test the suggested price on a small scale before relying on it.";
+  const per10 = Math.abs((1.1 ** result.elasticity - 1) * 100);
+  $("estimated").textContent = `In this data, a 10% higher price goes with about ${whole(per10)}% ${result.elasticity < 0 ? "less" : "more"} demand.`;
+  fillTable($("models"), Object.entries(result.cv_r2).sort((a, b) => b[1] - a[1]).map(([name, r2]) =>
+    ({ cells: [MODELS[name] + (name === result.model ? " (used)" : ""), r2.toFixed(3)], chosen: name === result.model })));
+  const prices = [...Array(10)].map((_, i) => low + (high - low) * i / 9).concat(best.optimal_price).sort((a, b) => a - b);
+  fillTable($("numbers"), prices.map(p => ({ cells: [money(p), whole(at(p).units), whole(at(p).profit)], chosen: p === best.optimal_price })));
+  drawAll();
+}
+function drawAll() { if (report) { drawProfit(); drawDemand(); } drawStudy(); }
+
+function fail(message) {
+  $("notice").textContent = message;
+  $("notice").className = "error";
+  $("stage").classList.add("stale");
+}
+
+async function update() {
+  const simulated = document.querySelector("[name=source]:checked").value === "simulated";
+  if (!simulated && csv === null) return;
+  const turn = ++latest, body = {};
+  for (const id of ["unit_cost", "min_price", "max_price"]) if ($(id).value !== "") body[id] = +$(id).value;
+  if (simulated) body.elasticity = +$("elasticity").value; else body.csv = csv;
+  $("stage").classList.add("stale");
+  try {
+    const response = await fetch("/api/price", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const result = await response.json();
+    if (turn !== latest) return;
+    if (!response.ok) return fail(result.error);
+    $("notice").className = "muted";
+    $("stage").classList.remove("stale");
+    show(result);
+  } catch {
+    if (turn === latest) fail("The pricing engine isn't running. Start it with: python src/app.py");
+  }
+}
+
+function describe() {
+  const e = +$("elasticity").value;
+  $("elasticity-value").textContent = e.toFixed(1);
+  $("elasticity-hint").textContent = `A 10% higher price loses about ${whole((1 - 1.1 ** -e) * 100)}% of sales.`;
+}
+$("settings").addEventListener("submit", event => event.preventDefault());
+$("settings").addEventListener("input", event => {
+  if (event.target.type === "radio" || event.target.type === "file") return;
+  describe(); clearTimeout(timer); timer = setTimeout(update, 300);
+});
+document.querySelectorAll("[name=source]").forEach(radio => radio.addEventListener("change", () => {
+  const simulated = radio.value === "simulated";
+  $("elasticity-field").hidden = !simulated;
+  $("file-field").hidden = simulated;
+  $("min_price").value = simulated ? 10 : ""; $("max_price").value = simulated ? 100 : "";
+  $("range-hint").textContent = simulated ? "" : "Leave empty to use the range in your file.";
+  latest++;
+  if (!simulated && csv === null) {
+    $("stage").classList.add("stale");
+    $("notice").className = "muted";
+    $("notice").textContent = "Choose a sales file to see its best price. The chart still shows the simulated sales.";
+  }
+  update();
+}));
+$("file").addEventListener("change", async () => {
+  const file = $("file").files[0];
+  if (!file) return;
+  csv = await file.text();
+  $("min_price").value = $("max_price").value = "";
+  update();
+});
+$("compare").addEventListener("input", () => report && drawComparison());
+$("profit").addEventListener("pointermove", event => {
+  if (!report || (event.pointerType !== "mouse" && !event.buttons)) return;
+  const box = $("profit").getBoundingClientRect(), f = $("profit").frame;
+  $("compare").value = f.inverse((event.clientX - box.left) * f.width / box.width);
+  drawComparison();
+});
+let lastWidth = 0;
+new ResizeObserver(() => { if (innerWidth !== lastWidth) { lastWidth = innerWidth; drawAll(); } }).observe(document.body);
+
+describe();
+update();
+fetch("/study.json").then(r => r.json()).then(data => { study = data; drawStudy(); });
+</script>
+</body>
+</html>

@@ -24,9 +24,13 @@ python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 
+python src/app.py                                       # web page at http://127.0.0.1:8050
 python src/main.py --elasticity 2.0 --unit_cost 20      # simulated sales
 python src/main.py --data sales.csv --unit_cost 20      # your own sales
 ```
+
+The web page shows profit and demand at each price, lets you compare any price with the best one, and accepts your own
+CSV. It only runs on your computer. Options for `main.py`:
 
 | Option | Meaning | Default |
 |---|---|---|

@@ -1,0 +1,53 @@
+[
+  {
+    "min_weeks": 30,
+    "products": 1187,
+    "changed": 228,
+    "naive": [
+      -2.11,
+      0.048
+    ],
+    "controlled": [
+      -0.554,
+      0.062
+    ],
+    "placebo": [
+      0.009,
+      0.041
+    ]
+  },
+  {
+    "min_weeks": 40,
+    "products": 718,
+    "changed": 132,
+    "naive": [
+      -2.466,
+      0.064
+    ],
+    "controlled": [
+      -0.618,
+      0.07
+    ],
+    "placebo": [
+      0.08,
+      0.056
+    ]
+  },
+  {
+    "min_weeks": 45,
+    "products": 522,
+    "changed": 104,
+    "naive": [
+      -2.671,
+      0.076
+    ],
+    "controlled": [
+      -0.61,
+      0.131
+    ],
+    "placebo": [
+      0.118,
+      0.085
+    ]
+  }
+]

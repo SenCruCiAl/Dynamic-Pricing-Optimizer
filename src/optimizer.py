@@ -27,7 +27,7 @@ def optimize_price(
     min_price: float,
     max_price: float,
     unit_cost: float = 0.0,
-    n_grid: int = 5000,
+    n_grid: int = 9001,
 ) -> OptimizationResult:
     """Find the price in [min_price, max_price] with the highest expected profit.
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 from pathlib import Path
+from typing import IO
 
 import numpy as np
 import pandas as pd
@@ -30,18 +31,38 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def load_sales(path: Path) -> pd.DataFrame:
+def load_sales(path: Path | IO[str]) -> pd.DataFrame:
     """Load real sales and drop rows that cannot be modeled."""
     data = pd.read_csv(path)
     missing = {"price", "demand"} - set(data.columns)
     if missing:
-        raise ValueError(f"{path} is missing columns: {sorted(missing)}")
-    usable = data[(data["price"] > 0) & (data["demand"] > 0)].reset_index(drop=True)
+        raise ValueError(f"The sales data is missing columns: {', '.join(sorted(missing))}")
+    data = data[["price", "demand"]].apply(pd.to_numeric, errors="coerce")
+    usable = data[np.isfinite(data).all(axis=1) & (data > 0).all(axis=1)].reset_index(drop=True)
     if len(usable) < len(data):
         LOGGER.warning("Dropped %s rows without a positive price and demand", len(data) - len(usable))
     if len(usable) < 20 or usable["price"].nunique() < 5:
         raise ValueError("Need at least 20 sales rows and 5 different prices.")
     return usable
+
+
+def check_prices(
+    sales: pd.DataFrame | None, min_price: float | None, max_price: float | None, unit_cost: float
+) -> tuple[float, float]:
+    """Fill in the default price range and reject ranges the model cannot answer for."""
+    default_min, default_max = (10.0, 100.0) if sales is None else (sales["price"].min(), sales["price"].max())
+    min_price = float(default_min if min_price is None else min_price)
+    max_price = float(default_max if max_price is None else max_price)
+
+    if min_price <= 0 or max_price <= 0:
+        raise ValueError("Prices must be above 0.")
+    if min_price >= max_price:
+        raise ValueError("The lowest price must be below the highest price.")
+    if not 0 <= unit_cost < max_price:
+        raise ValueError("The unit cost must be at least 0 and below the highest price.")
+    if sales is not None and (min_price < default_min or max_price > default_max):
+        raise ValueError(f"Prices must stay within the observed prices {default_min:.2f} to {default_max:.2f}.")
+    return min_price, max_price
 
 
 def main(argv: list[str] | None = None) -> dict:
@@ -50,18 +71,7 @@ def main(argv: list[str] | None = None) -> dict:
     args = parse_args(argv)
     sales = load_sales(args.data) if args.data else None
 
-    default_min, default_max = (10.0, 100.0) if sales is None else (sales["price"].min(), sales["price"].max())
-    min_price = float(default_min if args.min_price is None else args.min_price)
-    max_price = float(default_max if args.max_price is None else args.max_price)
-
-    if min_price <= 0 or max_price <= 0:
-        raise ValueError("Price bounds must be positive values.")
-    if min_price >= max_price:
-        raise ValueError("min_price must be strictly lower than max_price.")
-    if not 0 <= args.unit_cost < max_price:
-        raise ValueError("unit_cost must be at least 0 and below max_price.")
-    if sales is not None and (min_price < default_min or max_price > default_max):
-        raise ValueError(f"Price bounds must stay within the observed prices {default_min:.2f} to {default_max:.2f}.")
+    min_price, max_price = check_prices(sales, args.min_price, args.max_price, args.unit_cost)
 
     ensure_directories()
 

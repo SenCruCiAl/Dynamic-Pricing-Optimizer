@@ -6,14 +6,17 @@ Data:  https://archive.ics.uci.edu/dataset/352/online+retail (CC BY 4.0)
 
 from __future__ import annotations
 
+import json
 import sys
 import zipfile
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 HOLD_WEEKS = 4  # a list price counts only if it was charged in at least this many weeks
 PLACEBO_WEEKS = 8
+WEB_RESULTS = Path(__file__).resolve().parents[1] / "web" / "study.json"
 
 
 def load_sales(zip_path: str) -> pd.DataFrame:
@@ -95,6 +98,7 @@ def main(zip_path: str) -> None:
     sales = load_sales(zip_path)
     naive = weekly_naive(sales)
     print("min_weeks products changed   naive (SE)     controlled (SE)   placebo (SE)")
+    rows = []
     for min_weeks in (30, 40, 45):
         panel = weekly_list_price(sales, min_weeks)
         changed = (panel.groupby("StockCode")["price"].nunique() > 1).sum()
@@ -104,6 +108,11 @@ def main(zip_path: str) -> None:
             elasticity(placebo_panel(panel)),
         )
         print(f"{min_weeks:9} {panel['StockCode'].nunique():8} {changed:7}", *(f"  {b:+.2f} ({se:.2f})  " for b, se in estimates))
+        rows.append(
+            {"min_weeks": min_weeks, "products": int(panel["StockCode"].nunique()), "changed": int(changed)}
+            | {name: [round(v, 3) for v in pair] for name, pair in zip(("naive", "controlled", "placebo"), estimates)}
+        )
+    WEB_RESULTS.write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
