@@ -11,3 +11,4 @@ venv/
 
 data/
 !web/study.json
+!docs/screenshot.png

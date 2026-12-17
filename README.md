@@ -3,6 +3,22 @@
 Learns how demand responds to price, then finds the price that earns the most profit within the limits you set.
 Runs on simulated sales, or on your own sales data from a CSV file.
 
+![The web page: a price tag hangs from the profit curve at the best price, 39.87, and an orange line compares a price of 77.50](docs/screenshot.png)
+
+## The web page
+
+```bash
+python src/app.py        # then open http://127.0.0.1:8050
+```
+
+- **Best price**: shown as a tag on the profit curve, and updated as you change the cost, price range or price sensitivity.
+- **Compare a price**: drag the orange line to see the sales and profit at any other price.
+- **Your own data**: switch to "My CSV" and choose a file with `price` and `demand` columns.
+- **How far to trust it**: demand fit, the score of each model, and for simulated sales the true best price.
+- **Real shoppers**: the result of the [study below](#real-data-how-price-sensitive-are-shoppers).
+
+It runs only on your computer and needs nothing beyond `requirements.txt`.
+
 ## How it works
 
 1. **Data**: simulates sales with a known price elasticity, or loads a CSV with `price` and `demand` columns.
@@ -29,8 +45,7 @@ python src/main.py --elasticity 2.0 --unit_cost 20      # simulated sales
 python src/main.py --data sales.csv --unit_cost 20      # your own sales
 ```
 
-The web page shows profit and demand at each price, lets you compare any price with the best one, and accepts your own
-CSV. It only runs on your computer. Options for `main.py`:
+Options for `main.py`:
 
 | Option | Meaning | Default |
 |---|---|---|
